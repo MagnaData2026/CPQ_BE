@@ -210,3 +210,12 @@ def test_multi_company_user_needs_header(tenant_a, tenant_b, login):
     assert r.status_code == 403 and r.json()["error"]["code"] == "tenant_required"
     assert c.get("/api/v1/tenant/", HTTP_X_COMPANY_ID=str(b.pk)).json()["name"] == "Globex"
     assert c.get("/api/v1/tenant/", HTTP_X_COMPANY_ID=str(a.pk)).json()["name"] == "Acme"
+
+
+@pytest.mark.django_db
+def test_bad_csrf_on_authenticated_request_uses_retryable_code(csrf_api, tenant_a):
+    """Clients refresh their CSRF token and retry only when they see ``csrf_failed``."""
+    _, owner = tenant_a
+    csrf_api.force_login(owner)
+    r = csrf_api.patch("/api/v1/tenant/", {"industry": "Metals"}, format="json", HTTP_X_CSRFTOKEN="stale-token")
+    assert r.status_code == 403 and r.json()["error"]["code"] == "csrf_failed"
