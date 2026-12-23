@@ -1,0 +1,35 @@
+# Deploy foundation: build, push to ECR and roll the ECS service. Manual until Terraform (Phase 14) exists.
+# AWS auth uses GitHub OIDC (no long-lived keys). Configure these repository *variables* (not secrets):
+#   AWS_ROLE_ARN, AWS_REGION, ECR_REPOSITORY, ECS_CLUSTER, ECS_SERVICE_API, ECS_SERVICE_WORKER
+name: deploy
+on:
+  workflow_dispatch:
+    inputs:
+      environment: {description: Target environment, type: choice, options: [staging, production], required: true}
+permissions:
+  id-token: write
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}   # production requires reviewer approval in repo settings
+    defaults: {run: {working-directory: cpq_be}}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - name: Build and push
+        run: |
+          IMAGE=${{ steps.ecr.outputs.registry }}/${{ vars.ECR_REPOSITORY }}:${{ github.sha }}
+          docker build --build-arg APP_VERSION=${{ github.sha }} -t "$IMAGE" .
+          docker push "$IMAGE"
+      - name: Run migrations as a one-off task
+        run: echo "TODO(Phase 14): aws ecs run-task migrate command, then wait for exit code 0"
+      - name: Roll services
+        run: |
+          aws ecs update-service --cluster ${{ vars.ECS_CLUSTER }} --service ${{ vars.ECS_SERVICE_API }} --force-new-deployment
+          aws ecs update-service --cluster ${{ vars.ECS_CLUSTER }} --service ${{ vars.ECS_SERVICE_WORKER }} --force-new-deployment

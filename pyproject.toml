@@ -1,0 +1,16 @@
+[tool.ruff]
+line-length = 140
+target-version = "py313"
+extend-exclude = ["migrations", ".venv"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "S", "UP", "DJ"]
+ignore = ["S101", "DJ001"]
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S105", "S106"]
+"apps/accounts/tasks.py" = ["E501"]  # email copy reads better unwrapped
+"apps/core/security.py" = ["S105"]  # event-type names contain the word "password"
+"config/settings/*" = ["F403", "F405", "E402"]
+
+[tool.bandit]
+exclude_dirs = [".venv", "tests"]
