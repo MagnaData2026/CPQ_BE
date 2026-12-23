@@ -214,6 +214,7 @@ EMAIL_VERIFICATION_MAX_AGE = 60 * 60 * 24 * 3
 PASSWORD_RESET_TIMEOUT = 60 * 60  # reset links live one hour
 DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="Quoteline <no-reply@localhost>")
 globals().update(env.email_url("EMAIL_URL", default="consolemail://"))
+EMAIL_TIMEOUT = env.int("EMAIL_TIMEOUT", default=30)  # seconds; a hung SMTP server must not hang a worker forever
 
 # --- mailbox integrations (Phase 2) ---------------------------------------------
 # Provider app credentials come from the environment (Secrets Manager in staging/production); never from code.
