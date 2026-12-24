@@ -18,7 +18,16 @@ class SignupSerializer(serializers.Serializer):
     password = serializers.CharField(write_only=True, max_length=128, trim_whitespace=False)
     full_name = serializers.CharField(max_length=150, required=False, allow_blank=True, default="")
     company_name = serializers.CharField(max_length=120)
-    timezone = serializers.CharField(max_length=64, required=False, default="UTC", validators=[validate_timezone])
+    timezone = serializers.CharField(max_length=64, required=False, default="UTC")
+
+    def validate_timezone(self, value):
+        """The browser supplies this automatically, so an unknown name must never block signup: fall back to UTC.
+        (The explicit company settings form stays strict.)"""
+        try:
+            validate_timezone(value)
+        except DjangoValidationError:
+            return "UTC"
+        return value
 
     def validate_password(self, value):
         return _validate_new_password(value)

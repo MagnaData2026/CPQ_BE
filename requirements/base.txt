@@ -24,3 +24,4 @@ google-auth>=2.35
 requests>=2.32
 cryptography>=44
 pyjwt[crypto]>=2.9
+tzdata>=2024.2

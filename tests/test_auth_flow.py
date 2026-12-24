@@ -267,3 +267,21 @@ def test_google_rejects_inactive_user(api):
 def test_invalid_google_token_is_401(api, settings):
     settings.GOOGLE_OAUTH_CLIENT_ID = "client-id.apps.googleusercontent.com"
     assert api.post("/api/v1/auth/google/", {"id_token": "not-a-jwt"}, format="json").status_code == 401
+
+
+@pytest.mark.django_db
+def test_signup_accepts_browser_timezone_aliases_and_ignores_unknown(api):
+    ok = {
+        "email": "tz1@example.com",
+        "password": "correct-horse-battery-1",
+        "full_name": "T",
+        "company_name": "TZ Co",
+        "timezone": "Asia/Calcutta",
+    }
+    assert api.post("/api/v1/auth/signup/", ok, format="json").status_code == 202
+    from apps.tenants.models import Company
+
+    assert Company.objects.get(name="TZ Co").timezone == "Asia/Calcutta"
+    bad = {**ok, "email": "tz2@example.com", "company_name": "TZ Co 2", "timezone": "Mars/Olympus"}
+    assert api.post("/api/v1/auth/signup/", bad, format="json").status_code == 202  # never blocks signup
+    assert Company.objects.get(name="TZ Co 2").timezone == "UTC"
