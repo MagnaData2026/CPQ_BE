@@ -13,6 +13,7 @@ from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from apps.core import security
+from apps.core.queue import enqueue
 
 from . import services, tokens
 from .serializers import (
@@ -94,7 +95,7 @@ class ResendVerificationView(PublicAuthView):
 
         user = get_user_model().objects.filter(email=data.validated_data["email"].lower(), email_verified_at__isnull=True).first()
         if user:
-            send_verification_email.delay(str(user.pk))
+            enqueue(send_verification_email, str(user.pk))
         return Response(GENERIC_OK, status=status.HTTP_202_ACCEPTED)  # same answer whether or not the account exists
 
 
@@ -158,7 +159,7 @@ class PasswordResetRequestView(PublicAuthView):
         user = get_user_model().objects.filter(email=email, is_active=True).first()
         security.log_security_event(security.PASSWORD_RESET_REQUESTED, request=request, actor=user, identifier=email)
         if user:
-            send_password_reset_email.delay(str(user.pk))
+            enqueue(send_password_reset_email, str(user.pk))
         return Response(GENERIC_OK, status=status.HTTP_202_ACCEPTED)
 
 

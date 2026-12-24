@@ -13,7 +13,6 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     environment: ${{ inputs.environment }}   # production requires reviewer approval in repo settings
-    defaults: {run: {working-directory: cpq_be}}
     steps:
       - uses: actions/checkout@v4
       - uses: aws-actions/configure-aws-credentials@v4
@@ -28,7 +27,7 @@ jobs:
           docker build --build-arg APP_VERSION=${{ github.sha }} -t "$IMAGE" .
           docker push "$IMAGE"
       - name: Run migrations as a one-off task
-        run: echo "TODO(Phase 14): aws ecs run-task migrate command, then wait for exit code 0"
+        run: 'echo "TODO (Phase 14) - aws ecs run-task migrate command, then wait for exit code 0"'
       - name: Roll services
         run: |
           aws ecs update-service --cluster ${{ vars.ECS_CLUSTER }} --service ${{ vars.ECS_SERVICE_API }} --force-new-deployment

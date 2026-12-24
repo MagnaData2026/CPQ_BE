@@ -11,6 +11,7 @@ from django.utils.text import slugify
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from apps.core import security
+from apps.core.queue import enqueue
 
 from . import entitlements
 from .models import Company, Membership, Plan
@@ -58,7 +59,7 @@ def invite_member(*, actor: Membership, email: str, role: str, full_name: str = 
     security.log_security_event(security.MEMBER_ADDED, request=request, actor=actor.user, member_id=str(member.pk), role=role)
     from apps.accounts.tasks import send_password_reset_email
 
-    transaction.on_commit(lambda: send_password_reset_email.delay(str(user.pk), True))
+    transaction.on_commit(lambda: enqueue(send_password_reset_email, str(user.pk), True))
     return member
 
 

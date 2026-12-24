@@ -285,3 +285,45 @@ def test_signup_accepts_browser_timezone_aliases_and_ignores_unknown(api):
     bad = {**ok, "email": "tz2@example.com", "company_name": "TZ Co 2", "timezone": "Mars/Olympus"}
     assert api.post("/api/v1/auth/signup/", bad, format="json").status_code == 202  # never blocks signup
     assert Company.objects.get(name="TZ Co 2").timezone == "UTC"
+
+
+# ---- resilience: broker / Google outages ---------------------------------------
+def test_signup_and_resend_succeed_when_queue_is_down(api, caplog):
+    from unittest.mock import patch
+
+    with patch("apps.accounts.tasks.send_verification_email.delay", side_effect=ConnectionError("broker down")):
+        r = api.post("/api/v1/auth/signup/", SIGNUP, format="json")
+    assert r.status_code == 202
+    assert "Could not queue task" in caplog.text
+
+
+def test_enqueue_returns_false_and_logs_when_broker_is_down(caplog):
+    from unittest.mock import MagicMock
+
+    from apps.core.queue import enqueue
+
+    task = MagicMock(name="t")
+    task.name = "demo.task"
+    task.delay.side_effect = OSError("down")
+    assert enqueue(task, "secret-arg") is False
+    assert "demo.task" in caplog.text and "secret-arg" not in caplog.text
+
+
+def test_verify_google_token_maps_transport_error_to_503(settings):
+    from unittest.mock import patch
+
+    from google.auth.exceptions import TransportError
+
+    settings.GOOGLE_OAUTH_CLIENT_ID = "cid"
+    with patch("google.oauth2.id_token.verify_oauth2_token", side_effect=TransportError("unreachable")):
+        with pytest.raises(services.GoogleUnreachable):
+            services.verify_google_token("tok")
+
+
+def test_verify_google_token_wrong_issuer_is_401(settings):
+    from unittest.mock import patch
+
+    settings.GOOGLE_OAUTH_CLIENT_ID = "cid"
+    with patch("google.oauth2.id_token.verify_oauth2_token", side_effect=ValueError("Wrong issuer.")):
+        with pytest.raises(services.InvalidGoogleToken):
+            services.verify_google_token("tok")

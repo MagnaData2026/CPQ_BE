@@ -7,6 +7,7 @@ from django.utils import timezone
 from rest_framework.exceptions import APIException
 
 from apps.core import security
+from apps.core.queue import enqueue
 from apps.tenants.services import create_company_with_owner
 
 from .tasks import send_account_exists_email, send_verification_email
@@ -20,6 +21,12 @@ class GoogleLoginUnavailable(APIException):
     default_detail = "Google sign-in is not configured."
 
 
+class GoogleUnreachable(APIException):
+    status_code = 503
+    default_code = "google_unreachable"
+    default_detail = "Google sign-in is temporarily unavailable. Please try again."
+
+
 class InvalidGoogleToken(APIException):
     status_code = 401
     default_code = "invalid_google_token"
@@ -30,13 +37,13 @@ def register(*, email: str, password: str, full_name: str, company_name: str, ti
     """Create user + company + owner membership. The caller always gets the same answer, so signup cannot be
     used to discover which emails have accounts (an existing owner gets an "already registered" email instead)."""
     if User.objects.filter(email=email).exists():
-        send_account_exists_email.delay(email)
+        enqueue(send_account_exists_email, email)
         return
     with transaction.atomic():
         user = User.objects.create_user(email, password, full_name=full_name)
         create_company_with_owner(user, company_name, timezone=timezone_name)
     security.log_security_event(security.SIGNUP, request=request, actor=user, identifier=email)
-    send_verification_email.delay(str(user.pk))
+    enqueue(send_verification_email, str(user.pk))
 
 
 def verify_email(user, request=None) -> None:
@@ -50,13 +57,16 @@ def verify_google_token(raw_token: str) -> dict:
     """Validate a Google ID token (signature, audience, expiry, issuer). Isolated so tests can stub it."""
     if not settings.GOOGLE_OAUTH_CLIENT_ID:
         raise GoogleLoginUnavailable()
+    from google.auth import exceptions as google_exceptions
     from google.auth.transport import requests as g_requests
     from google.oauth2 import id_token
 
     try:
         return id_token.verify_oauth2_token(raw_token, g_requests.Request(), settings.GOOGLE_OAUTH_CLIENT_ID)
-    except ValueError as exc:
+    except ValueError as exc:  # bad signature, audience, expiry or issuer
         raise InvalidGoogleToken() from exc
+    except google_exceptions.TransportError as exc:
+        raise GoogleUnreachable() from exc
 
 
 def google_user(claims: dict, company_name: str = ""):

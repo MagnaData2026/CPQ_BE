@@ -65,6 +65,13 @@ apps/accounts/     custom email-login User (set early: changing AUTH_USER_MODEL 
 docs/              SECURITY.md (checklist), INCIDENT_LOGGING.md (strategy + runbook)
 ```
 
+## Production processes
+
+Run three processes from the same image and env file: web (`gunicorn config.wsgi`), a worker (`celery -A config worker -l info`) and
+**one** beat (`celery -A config beat -l info`). Without the worker, emails are never sent; without beat, mailbox polling and watch renewals never run.
+Celery's broker must be a **non-cluster** Redis (or SQS): on a cluster-mode Redis the queue fails with "Keys in request don't hash to the same slot".
+Set `CELERY_BROKER_URL` to a separate Redis when `REDIS_URL` is a cluster (the cache and sessions work fine on a cluster).
+
 ## Environments
 `manage.py` defaults to `config.settings.local`; `wsgi`, `asgi` and Celery default to **production** so a missing variable fails closed. Staging = production settings with `APP_ENV=staging`.
 Production reads secrets from AWS Secrets Manager (`AWS_SECRETS_MANAGER_SECRET_ID`). See `docs/SECURITY.md`.
