@@ -17,7 +17,7 @@ from apps.core import security
 from apps.tenants import entitlements
 
 from . import credentials, crypto
-from .models import MailboxConnection
+from .models import InboxMessage, MailboxConnection
 from .providers import errors
 from .providers.base import MailProvider, TokenSet, Watch
 from .providers.registry import get_provider
@@ -308,14 +308,45 @@ def renew_watch(conn: MailboxConnection) -> None:
 
 
 # ------------------------------------------------------------------------------------------ sync
+def _store_messages(conn: MailboxConnection, refs) -> None:
+    """Save header summaries of messages not stored yet. A message deleted at the provider meanwhile is skipped."""
+    ids = [r.id for r in refs]
+    known = set(InboxMessage.objects.filter(mailbox=conn, provider_message_id__in=ids).values_list("provider_message_id", flat=True))
+    rows = []
+    for ref in refs:
+        if ref.id in known:
+            continue
+        try:
+            msg = with_provider(conn, lambda p, t, mid=ref.id: p.fetch_message(access_token=t, message_id=mid))
+        except errors.NotFound:
+            continue
+        rows.append(
+            InboxMessage(
+                company_id=conn.company_id,
+                mailbox=conn,
+                provider_message_id=ref.id,
+                thread_id=msg.thread_id,
+                from_address=msg.from_address[:320],
+                from_name=msg.from_name[:255],
+                subject=msg.subject[:998],
+                received_at=msg.received_at or timezone.now(),
+                has_attachments=any(not a.inline for a in msg.attachments),
+            )
+        )
+    InboxMessage.objects.bulk_create(rows, ignore_conflicts=True)
+
+
 def sync(conn: MailboxConnection) -> int:
     if conn.status != MailboxConnection.Status.ACTIVE:
         return 0
-    result = with_provider(conn, lambda p, t: p.sync_messages(access_token=t, cursor=conn.history_cursor))
+    cursor = conn.history_cursor if conn.inbox_backfilled_at else ""  # "" = list recent mail
+    result = with_provider(conn, lambda p, t: p.sync_messages(access_token=t, cursor=cursor))
+    _store_messages(conn, result.messages)  # before the cursor moves, so a failed fetch is retried, not skipped
+    conn.inbox_backfilled_at = conn.inbox_backfilled_at or timezone.now()
     conn.history_cursor = result.cursor or conn.history_cursor
     conn.last_synced_at = timezone.now()
     conn.last_error_code, conn.last_error_at = "", None
-    conn.save(update_fields=["history_cursor", "last_synced_at", "last_error_code", "last_error_at"])
+    conn.save(update_fields=["history_cursor", "inbox_backfilled_at", "last_synced_at", "last_error_code", "last_error_at"])
     if result.messages:
         new_messages_discovered.send(sender=MailboxConnection, connection=conn, refs=result.messages, full_resync=result.full_resync)
     return len(result.messages)
@@ -332,6 +363,8 @@ def disconnect(conn: MailboxConnection, request=None, actor=None) -> MailboxConn
         pass
     watch_id = conn.watch_id
     _wipe_tokens(conn)
+    conn.messages.all().delete()  # disconnecting removes the stored mail summaries
+    conn.inbox_backfilled_at = None
     conn.status, conn.disconnected_at = MailboxConnection.Status.DISCONNECTED, timezone.now()
     conn.watch_id, conn.watch_expires_at, conn.client_state_hash = "", None, ""
     conn.save(
@@ -344,6 +377,7 @@ def disconnect(conn: MailboxConnection, request=None, actor=None) -> MailboxConn
             "watch_id",
             "watch_expires_at",
             "client_state_hash",
+            "inbox_backfilled_at",
         ]
     )
     try:

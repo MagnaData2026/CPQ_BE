@@ -36,6 +36,7 @@ class MailboxConnection(TenantOwnedModel):
     history_cursor = models.TextField(blank=True)
     client_state_hash = models.CharField(max_length=64, blank=True)
     last_synced_at = models.DateTimeField(null=True, blank=True)
+    inbox_backfilled_at = models.DateTimeField(null=True, blank=True)  # null: next sync loads recent mail
 
     last_error_code = models.CharField(max_length=40, blank=True)
     last_error_at = models.DateTimeField(null=True, blank=True)
@@ -73,3 +74,26 @@ class ProviderCredential(TenantOwnedModel):
 
     def __str__(self) -> str:
         return f"{self.company_id}:{self.provider}"
+
+
+class InboxMessage(TenantOwnedModel):
+    """Header summary of a received email, shown in the inbox. Bodies and attachments are not stored."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    mailbox = models.ForeignKey(MailboxConnection, on_delete=models.CASCADE, related_name="messages")
+    provider_message_id = models.CharField(max_length=512)
+    thread_id = models.CharField(max_length=512, blank=True)
+    from_address = models.CharField(max_length=320, blank=True)
+    from_name = models.CharField(max_length=255, blank=True)
+    subject = models.CharField(max_length=998, blank=True)
+    received_at = models.DateTimeField()
+    has_attachments = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-received_at"]
+        constraints = [models.UniqueConstraint(fields=["mailbox", "provider_message_id"], name="uniq_inbox_message_per_mailbox")]
+        indexes = [models.Index(fields=["company", "-received_at"], name="inbox_company_received_idx")]
+
+    def __str__(self) -> str:
+        return f"{self.mailbox_id}:{self.provider_message_id}"
