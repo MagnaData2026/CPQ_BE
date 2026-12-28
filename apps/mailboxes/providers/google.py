@@ -42,7 +42,7 @@ TOKEN_URL = "https://oauth2.googleapis.com/token"  # noqa: S105  # nosec B105 - 
 REVOKE_URL = "https://oauth2.googleapis.com/revoke"
 API = "https://gmail.googleapis.com/gmail/v1/users/me"
 REQUIRED_SCOPES = ("https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/gmail.compose")
-RESYNC_WINDOW = "newer_than:7d"
+RESYNC_WINDOW = "newer_than:30d"
 
 
 def _b64url_decode(data: str) -> bytes:

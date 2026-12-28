@@ -943,5 +943,23 @@ class TestInbox:
         services.disconnect(conn)
         assert not InboxMessage.objects.exists()
 
+    @responses.activate
+    def test_open_message_reads_content_live_and_is_tenant_scoped(self, connected, tenant_b, login):
+        company, _, client, conn = connected
+        row = InboxMessage.objects.create(company=company, mailbox=conn, provider_message_id="m1", received_at=timezone.now())
+        url = f"/api/v1/inbox/{row.pk}/"
+        body = base64.urlsafe_b64encode(b"<p>Please quote 10 units</p>").decode()
+        responses.get(f"{G_API}/messages/m1", json={"id": "m1", "payload": {"mimeType": "text/html", "body": {"data": body}}})
+        data = client.get(url).json()
+        assert data["body_html"] == "<p>Please quote 10 units</p>" and data["attachments"] == []
+        assert login(tenant_b[1]).get(url).status_code == 404
+
+    @responses.activate
+    def test_open_message_deleted_at_provider(self, connected):
+        company, _, client, conn = connected
+        row = InboxMessage.objects.create(company=company, mailbox=conn, provider_message_id="m1", received_at=timezone.now())
+        responses.get(f"{G_API}/messages/m1", status=404)
+        assert client.get(f"/api/v1/inbox/{row.pk}/").status_code == 404
+
     def test_anonymous_rejected(self, api):
         assert api.get("/api/v1/inbox/").status_code in (401, 403)
