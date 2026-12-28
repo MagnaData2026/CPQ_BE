@@ -1,4 +1,5 @@
 from django.conf import settings
+from django.shortcuts import get_object_or_404
 from drf_spectacular.utils import extend_schema
 from rest_framework import mixins, viewsets
 from rest_framework.decorators import action
@@ -12,6 +13,7 @@ from . import credentials, services, tasks
 from .models import InboxMessage, MailboxConnection, ProviderCredential
 from .providers import errors
 from .serializers import (
+    InboxMessageDetailSerializer,
     InboxMessageSerializer,
     MailboxSerializer,
     OAuthCallbackSerializer,
@@ -58,6 +60,31 @@ class InboxView(APIView):
     def get(self, request):
         rows = InboxMessage.objects.for_company(request.tenant).exclude(mailbox__status=MailboxConnection.Status.DISCONNECTED)
         return Response(InboxMessageSerializer(rows.order_by("-received_at")[: self.LIMIT], many=True).data)
+
+
+class InboxMessageView(APIView):
+    """One message with its content, fetched live from the provider (any member of the acting company)."""
+
+    permission_classes = [IsTenantMember]
+
+    @extend_schema(tags=["mailboxes"], responses=InboxMessageDetailSerializer)
+    def get(self, request, pk):
+        rows = InboxMessage.objects.for_company(request.tenant).select_related("mailbox")
+        row = get_object_or_404(rows.exclude(mailbox__status=MailboxConnection.Status.DISCONNECTED), pk=pk)
+        if not row.mailbox.is_usable:
+            raise services.MailboxApiError("mailbox_not_active", "Reconnect this mailbox to read its mail.", 409)
+        try:
+            msg = services.with_provider(row.mailbox, lambda p, t: p.fetch_message(access_token=t, message_id=row.provider_message_id))
+        except errors.NotFound:
+            raise services.MailboxApiError("message_gone", "This email no longer exists in the mailbox.", 404) from None
+        except errors.AuthExpired:
+            raise services.MailboxApiError("mailbox_not_active", "Reconnect this mailbox to read its mail.", 409) from None
+        except errors.ProviderError:
+            raise services.MailboxApiError("provider_unavailable", "Could not load this email. Try again shortly.", 502) from None
+        for name in ("to", "cc", "body_text", "body_html"):
+            setattr(row, name, getattr(msg, name))
+        row.attachments = [a for a in msg.attachments if not a.inline]
+        return Response(InboxMessageDetailSerializer(row).data)
 
 
 class OAuthStartView(APIView):

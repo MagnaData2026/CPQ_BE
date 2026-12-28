@@ -67,3 +67,22 @@ class InboxMessageSerializer(serializers.ModelSerializer):
         model = InboxMessage
         fields = ["id", "mailbox", "from_address", "from_name", "subject", "received_at", "has_attachments"]
         read_only_fields = fields
+
+
+class InboxAttachmentSerializer(serializers.Serializer):
+    filename = serializers.CharField()
+    size = serializers.IntegerField()
+
+
+class InboxMessageDetailSerializer(InboxMessageSerializer):
+    """The stored summary plus the content, which is read from the provider on request and never stored."""
+
+    to = serializers.ListField(child=serializers.CharField())
+    cc = serializers.ListField(child=serializers.CharField())
+    body_text = serializers.CharField()
+    body_html = serializers.CharField()
+    attachments = InboxAttachmentSerializer(many=True)
+
+    class Meta(InboxMessageSerializer.Meta):
+        fields = [*InboxMessageSerializer.Meta.fields, "to", "cc", "body_text", "body_html", "attachments"]
+        read_only_fields = InboxMessageSerializer.Meta.fields
