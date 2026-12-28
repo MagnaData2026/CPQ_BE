@@ -2,7 +2,7 @@ import re
 
 from rest_framework import serializers
 
-from .models import MailboxConnection
+from .models import InboxMessage, MailboxConnection
 
 
 class MailboxSerializer(serializers.ModelSerializer):
@@ -60,3 +60,10 @@ class ProviderStatusSerializer(serializers.Serializer):
     ms_tenant = serializers.CharField(allow_blank=True)
     redirect_uri = serializers.CharField()
     push_supported = serializers.BooleanField()
+
+
+class InboxMessageSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = InboxMessage
+        fields = ["id", "mailbox", "from_address", "from_name", "subject", "received_at", "has_attachments"]
+        read_only_fields = fields

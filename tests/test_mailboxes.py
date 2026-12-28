@@ -11,7 +11,7 @@ from django.utils import timezone
 
 from apps.core.models import SecurityEvent
 from apps.mailboxes import crypto, services, tasks
-from apps.mailboxes.models import MailboxConnection, ProviderCredential
+from apps.mailboxes.models import InboxMessage, MailboxConnection, ProviderCredential
 from apps.mailboxes.providers import errors
 from apps.mailboxes.providers.base import AppCredentials
 from apps.mailboxes.providers.google import GmailProvider
@@ -71,6 +71,7 @@ def connected(owner):
         )
         _, state = start(client)
         assert callback(client, state).status_code == 200
+    MailboxConnection.objects.filter(company=company).update(inbox_backfilled_at=timezone.now())  # past the first load
     return company, user, client, MailboxConnection.objects.get(company=company)
 
 
@@ -376,6 +377,7 @@ class TestTokens:
             f"{G_API}/history",
             json={"historyId": "200", "history": [{"messagesAdded": [{"message": {"id": "m1", "threadId": "t1", "labelIds": ["INBOX"]}}]}]},
         )
+        mock_message("m1")
         assert services.sync(conn) == 1
         conn.refresh_from_db()
         assert conn.history_cursor == "200"
@@ -732,6 +734,7 @@ class TestSyncAndLogging:
                     "history": [{"messagesAdded": [{"message": {"id": "m1", "threadId": "t", "labelIds": ["INBOX"]}}]}],
                 },
             )
+            mock_message("m1")
             tasks.sync_mailbox(str(conn.pk))
         finally:
             new_messages_discovered.disconnect(dispatch_uid="t")
@@ -885,3 +888,60 @@ class TestCompanyCredentials:
         row = ProviderCredential.objects.get()
         page = client.get(f"/{dj.ADMIN_URL}mailboxes/providercredential/{row.pk}/change/")
         assert page.status_code == 200 and b"encrypted_client_secret" not in page.content
+
+
+# ---------------------------------------------------------------------------------------- inbox
+def mock_message(mid, subject="Need a quote"):
+    responses.get(
+        f"{G_API}/messages/{mid}",
+        json={
+            "id": mid,
+            "threadId": "t1",
+            "internalDate": "1700000000000",
+            "payload": {"headers": [{"name": "From", "value": "Pat Buyer <pat@buyer.test>"}, {"name": "Subject", "value": subject}]},
+        },
+    )
+
+
+def mock_recent(*ids):
+    responses.get(f"{G_API}/messages", json={"messages": [{"id": i, "threadId": "t1"} for i in ids]})
+    responses.get(f"{G_API}/profile", json={"historyId": "900"})
+
+
+class TestInbox:
+    @responses.activate
+    def test_first_sync_loads_recent_mail_and_skips_deleted(self, connected):
+        _, _, client, conn = connected
+        MailboxConnection.objects.filter(pk=conn.pk).update(inbox_backfilled_at=None)
+        conn.refresh_from_db()
+        mock_recent("m1", "gone")
+        mock_message("m1")
+        responses.get(f"{G_API}/messages/gone", status=404)
+        services.sync(conn)
+        rows = client.get("/api/v1/inbox/").json()
+        assert [(r["from_name"], r["from_address"], r["subject"]) for r in rows] == [("Pat Buyer", "pat@buyer.test", "Need a quote")]
+        conn.refresh_from_db()
+        assert conn.inbox_backfilled_at and conn.history_cursor == "900"
+
+    @responses.activate
+    def test_failed_fetch_keeps_the_cursor(self, connected):
+        *_, conn = connected
+        responses.get(
+            f"{G_API}/history", json={"historyId": "200", "history": [{"messagesAdded": [{"message": {"id": "m1", "threadId": "t1"}}]}]}
+        )
+        responses.get(f"{G_API}/messages/m1", status=503)
+        with pytest.raises(errors.TemporaryError):
+            services.sync(conn)
+        conn.refresh_from_db()
+        assert conn.history_cursor == "100" and not InboxMessage.objects.exists()
+
+    def test_other_company_sees_nothing_and_disconnect_deletes(self, connected, tenant_b, login):
+        company, _, client, conn = connected
+        InboxMessage.objects.create(company=company, mailbox=conn, provider_message_id="m1", received_at=timezone.now())
+        assert len(client.get("/api/v1/inbox/").json()) == 1
+        assert login(tenant_b[1]).get("/api/v1/inbox/").json() == []
+        services.disconnect(conn)
+        assert not InboxMessage.objects.exists()
+
+    def test_anonymous_rejected(self, api):
+        assert api.get("/api/v1/inbox/").status_code in (401, 403)

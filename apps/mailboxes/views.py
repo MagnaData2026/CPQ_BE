@@ -9,9 +9,10 @@ from apps.core import security
 from apps.tenants.permissions import IsTenantAdmin, IsTenantMember, TenantScopedViewSetMixin
 
 from . import credentials, services, tasks
-from .models import MailboxConnection, ProviderCredential
+from .models import InboxMessage, MailboxConnection, ProviderCredential
 from .providers import errors
 from .serializers import (
+    InboxMessageSerializer,
     MailboxSerializer,
     OAuthCallbackSerializer,
     OAuthStartSerializer,
@@ -45,6 +46,18 @@ class MailboxViewSet(TenantScopedViewSetMixin, mixins.ListModelMixin, mixins.Ret
             raise services.MailboxApiError("mailbox_not_active", "Reconnect this mailbox first.", 409)
         tasks.sync_mailbox.delay(str(conn.pk))
         return Response({"queued": True}, status=202)
+
+
+class InboxView(APIView):
+    """The newest messages of the acting company's connected mailboxes (any member)."""
+
+    permission_classes = [IsTenantMember]
+    LIMIT = 100
+
+    @extend_schema(tags=["mailboxes"], responses=InboxMessageSerializer(many=True))
+    def get(self, request):
+        rows = InboxMessage.objects.for_company(request.tenant).exclude(mailbox__status=MailboxConnection.Status.DISCONNECTED)
+        return Response(InboxMessageSerializer(rows.order_by("-received_at")[: self.LIMIT], many=True).data)
 
 
 class OAuthStartView(APIView):

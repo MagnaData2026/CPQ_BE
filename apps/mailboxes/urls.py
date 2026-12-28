@@ -7,6 +7,7 @@ router = SimpleRouter()
 router.register("mailboxes", views.MailboxViewSet, basename="mailbox")
 
 urlpatterns = [
+    path("inbox/", views.InboxView.as_view(), name="inbox"),
     path("mailboxes/providers/", views.ProviderListView.as_view(), name="mailbox-providers"),
     path("mailboxes/providers/<str:provider>/", views.ProviderDetailView.as_view(), name="mailbox-provider"),
     path("mailboxes/oauth/start/", views.OAuthStartView.as_view(), name="mailbox-oauth-start"),
