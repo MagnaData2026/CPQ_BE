@@ -16,6 +16,7 @@ urlpatterns = [
     path("api/v1/", include("apps.accounts.urls")),
     path("api/v1/", include("apps.tenants.urls")),
     path("api/v1/", include("apps.mailboxes.urls")),
+    path("api/v1/", include("apps.quotes.urls")),
     # The admin lives on a configurable, non-default path (ADMIN_URL) and is further
     # protected by django-axes lockout. Put it behind a VPN/IP allowlist at the edge.
     path(settings.ADMIN_URL, admin.site.urls),
