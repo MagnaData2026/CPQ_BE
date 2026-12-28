@@ -16,7 +16,7 @@ def test_free_plan_seeded_with_expected_limits():
         1,
         30,
         1,
-        1,
+        3,
         100,
         1,
     )
