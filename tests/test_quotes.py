@@ -194,3 +194,12 @@ def test_logo_terms_defaults_and_pdf(connected, tenant_b, login):  # noqa: F811
     other = login(tenant_b[1])
     assert other.get(f"/api/v1/quotes/{quote['id']}/pdf/").status_code == 404
     assert other.get("/api/v1/quotes/settings/").json()["logo"] == ""
+
+
+def test_preview_of_a_saved_quote_keeps_its_number(connected, tenant_b, login):  # noqa: F811
+    _, _, client, _ = connected
+    quote = make(client).json()
+    res = client.post("/api/v1/quotes/preview/", {**BODY, "quote": quote["id"]}, format="json").json()
+    assert "Q-0001" in res["subject"] and "Q-0002" not in res["html"]
+    other = login(tenant_b[1])
+    assert other.post("/api/v1/quotes/preview/", {**BODY, "quote": quote["id"]}, format="json").status_code == 404

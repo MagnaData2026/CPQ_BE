@@ -205,10 +205,12 @@ def decide(pk, user, decision: str, version: int, comment: str = "") -> Quote:
 
 
 # ------------------------------------------------------------------------------------- email
-def preview(company, data: dict) -> OutgoingMessage:
+def preview(company, data: dict, existing: Quote | None = None) -> OutgoingMessage:
     """Exactly what would be emailed for this unsaved form. Writes nothing and uses no quota."""
     last = Quote.objects.for_company(company).aggregate(n=Max("number"))["n"] or 0
     quote = Quote(company=company, number=last + 1, currency=company.currency)
+    if existing:
+        quote.number, quote.currency, quote.created_at = existing.number, existing.currency, existing.created_at
     _apply(quote, _with_defaults(company, data))
     return compose(quote)
 

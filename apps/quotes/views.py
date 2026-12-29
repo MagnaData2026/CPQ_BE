@@ -1,7 +1,7 @@
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from drf_spectacular.utils import extend_schema
-from rest_framework import mixins, viewsets
+from rest_framework import mixins, serializers, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -49,7 +49,11 @@ class QuoteViewSet(TenantScopedViewSetMixin, mixins.ListModelMixin, mixins.Retri
     def preview(self, request):
         data = self.get_serializer(data=request.data)
         data.is_valid(raise_exception=True)
-        message = services.preview(request.tenant, data.validated_data)
+        existing = None
+        if request.data.get("quote"):  # previewing a saved quote: keep its number and date
+            pk = serializers.UUIDField().run_validation(request.data["quote"])
+            existing = get_object_or_404(self.get_queryset(), pk=pk)
+        message = services.preview(request.tenant, data.validated_data, existing)
         return Response({"subject": message.subject, "html": message.body_html})
 
     @extend_schema(request=None, responses=QuoteSerializer)
