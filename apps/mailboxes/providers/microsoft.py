@@ -274,7 +274,11 @@ class GraphProvider(MailProvider):
         if reply_to:
             draft = self._call("POST", token, f"me/messages/{quote(reply_to, safe='')}/createReply", "draft_create", ok=(200, 201)).json()
             patch = self._payload(m)
+            attachments = patch.pop("attachments", [])  # Graph ignores attachments in a PATCH: they are added one by one
             self._call("PATCH", token, f"me/messages/{quote(draft['id'], safe='')}", "draft_update", json=patch)
+            for item in attachments:
+                url = f"me/messages/{quote(draft['id'], safe='')}/attachments"
+                self._call("POST", token, url, "attachment_add", ok=(200, 201), json=item)
             return draft
         return self._call("POST", token, "me/messages", "draft_create", ok=(200, 201), json=self._payload(m)).json()
 

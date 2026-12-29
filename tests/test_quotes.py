@@ -1,8 +1,10 @@
 import base64
 import email
+from io import BytesIO
 
 import responses
 from django.utils import timezone
+from PIL import Image
 
 from apps.mailboxes.models import InboxMessage
 from apps.quotes.models import Quote
@@ -104,3 +106,91 @@ def test_free_plan_gets_three_templates(connected):  # noqa: F811
         assert make(client, template=template).status_code == 201
     assert make(client, template="bold").status_code == 400
     assert client.post("/api/v1/quotes/preview/", {**BODY, "template": "bold"}, format="json").status_code == 400
+
+
+# ---------------------------------------------------------------------------------------- phase 4: amounts, approval, PDF
+def png_data_url():
+    out = BytesIO()
+    Image.new("RGB", (40, 20), "navy").save(out, "PNG")
+    return "data:image/png;base64," + base64.b64encode(out.getvalue()).decode()
+
+
+LINE = {"name": "Pump", "quantity": "2", "unit_price": "100", "unit_cost": "60"}
+
+
+def post(client, quote, action, **body):
+    return client.post(f"/api/v1/quotes/{quote['id']}/{action}/", body, format="json")
+
+
+def test_discount_tax_margin_and_reasons(connected):  # noqa: F811
+    _, _, client, _ = connected
+    q = make(client, lines=[LINE], discount_percent="20", tax_percent="18", tax_name="GST").json()
+    assert (q["subtotal"], q["discount_amount"], q["tax_amount"], q["total"]) == ("200.00", "40.00", "28.80", "188.80")
+    assert q["margin_percent"] == "25.00" and q["approval"]["required"] and not q["can_send"]
+    assert client.patch("/api/v1/quotes/settings/", {"min_margin_percent": "30"}, format="json").status_code == 200
+    q = client.get(f"/api/v1/quotes/{q['id']}/").json()
+    assert len(q["approval"]["reasons"]) == 2
+
+
+@responses.activate
+def test_approval_is_required_and_withdrawn_by_edits(connected):  # noqa: F811
+    _, _, client, _ = connected
+    responses.post(f"{G_API}/messages/send", json={"id": "s1", "threadId": "t1"})
+    quote = make(client, lines=[LINE], discount_percent="15").json()
+    res = post(client, quote, "send")
+    assert res.status_code == 403 and res.json()["error"]["code"] == "approval_required"
+    assert post(client, quote, "approve", version=1).status_code == 409  # not submitted yet
+    assert post(client, quote, "submit").json()["status"] == "pending_approval"
+    assert post(client, quote, "send").status_code == 403
+    assert post(client, quote, "reject", version=1).status_code == 400  # a reason is required
+    assert post(client, quote, "request-changes", version=1, comment="Less discount").json()["status"] == "changes_requested"
+    assert post(client, quote, "send").status_code == 403
+    post(client, quote, "submit")
+    assert post(client, quote, "approve", version=1).json()["can_send"]
+    url = f"/api/v1/quotes/{quote['id']}/"
+    assert client.patch(url, {"discount_percent": "15"}, format="json").json()["status"] == "approved"  # nothing changed
+    changed = client.patch(url, {"discount_percent": "50"}, format="json").json()
+    assert (changed["status"], changed["version"], changed["approval"]["approved"]) == ("draft", 2, False)
+    assert post(client, quote, "send").status_code == 403
+    post(client, quote, "submit")
+    assert post(client, quote, "approve", version=1).status_code == 409  # stale version
+    post(client, quote, "approve", version=2)
+    assert post(client, quote, "send").json()["status"] == "sent"
+    mime = sent_mime(responses.calls[-1])
+    pdf = next(p for p in mime.walk() if p.get_content_type() == "application/pdf")
+    assert pdf.get_filename() == "Q-0001.pdf" and pdf.get_payload(decode=True).startswith(b"%PDF")
+    history = client.get(f"{url}history/").json()
+    assert [v["version"] for v in history["versions"]] == [2, 1]
+    assert {e["action"] for e in history["events"]} >= {"created", "submitted", "changes_requested", "approved", "edited", "sent"}
+    revised = post(client, quote, "revise").json()
+    assert (revised["status"], revised["version"]) == ("draft", 3)
+
+
+def test_only_admins_decide_and_costs_are_hidden_from_readers(connected, login):  # noqa: F811
+    company, _, client, _ = connected
+    quote = make(client, lines=[LINE]).json()
+    post(client, quote, "submit")
+    sales = login(add_member(company, "sales@acme.test", Role.SALES).user)
+    assert post(sales, quote, "approve", version=1).status_code == 403
+    assert sales.patch("/api/v1/quotes/settings/", {"max_discount_percent": "99"}, format="json").status_code == 403
+    reader = login(add_member(company, "reader2@acme.test", Role.READONLY).user)
+    data = reader.get(f"/api/v1/quotes/{quote['id']}/").json()
+    assert data["lines"][0]["unit_cost"] == "" and data["margin_percent"] is None
+
+
+def test_logo_terms_defaults_and_pdf(connected, tenant_b, login):  # noqa: F811
+    _, _, client, _ = connected
+    bad = "data:image/png;base64," + base64.b64encode(b"<svg/>").decode()
+    assert client.patch("/api/v1/quotes/settings/", {"logo": bad}, format="json").status_code == 400
+    res = client.patch("/api/v1/quotes/settings/", {"logo": png_data_url(), "terms": "Net 30", "tax_percent": "10"}, format="json")
+    assert res.status_code == 200 and res.json()["logo"].startswith("data:image/png")
+    quote = make(client, lines=[LINE]).json()
+    assert (quote["terms"], quote["total"]) == ("Net 30", "220.00")
+    pdf = client.get(f"/api/v1/quotes/{quote['id']}/pdf/")
+    assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
+    client.patch(f"/api/v1/quotes/{quote['id']}/", {"note": "new"}, format="json")
+    assert client.get(f"/api/v1/quotes/{quote['id']}/pdf/?version=1").content.startswith(b"%PDF")
+    assert client.get(f"/api/v1/quotes/{quote['id']}/pdf/?version=9").status_code == 404
+    other = login(tenant_b[1])
+    assert other.get(f"/api/v1/quotes/{quote['id']}/pdf/").status_code == 404
+    assert other.get("/api/v1/quotes/settings/").json()["logo"] == ""

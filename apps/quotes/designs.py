@@ -43,6 +43,16 @@ def render(name: str, ctx: dict) -> str:
         for n, row in enumerate(ctx["rows"])
     )
     total_style = f"background:{accent};color:#ffffff" if name in ("modern", "bold") else f"border-top:2px solid {accent};color:{accent}"
+    summary = "".join(
+        f'<tr><td style="padding:2px 12px;text-align:right;color:#66666f">{escape(k)}</td>'
+        f'<td style="padding:2px 8px;text-align:right">{escape(v)}</td></tr>'
+        for k, v in ctx.get("summary", [])
+    )
+    if summary:
+        summary = (
+            f'<table role="presentation" align="right" cellpadding="0" cellspacing="0" style="margin-top:12px">{summary}</table>'
+            '<div style="clear:both"></div>'
+        )
     extras = "".join(f'<p style="margin:0 0 8px">{escape(t)}</p>'.replace("\n", "<br>") for t in ctx["extras"])
 
     return (
@@ -62,7 +72,7 @@ def render(name: str, ctx: dict) -> str:
         f'<p style="margin:4px 0 20px">{"<br>".join(escape(t) for t in ctx["customer"])}</p></td></tr>'
         # items and total
         f'<tr><td style="{pad}"><table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">'
-        f"<tr>{head}</tr>{rows}</table>"
+        f"<tr>{head}</tr>{rows}</table>{summary}"
         f'<table role="presentation" align="right" cellpadding="0" cellspacing="0" style="margin-top:16px"><tr>'
         f'<td style="padding:12px 20px;font-size:18px;font-weight:bold;{total_style}">Total: {e["total"]}</td></tr></table></td></tr>'
         # terms
