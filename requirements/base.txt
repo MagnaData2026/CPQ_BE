@@ -27,3 +27,4 @@ pyjwt[crypto]>=2.9
 tzdata>=2024.2
 reportlab>=4.2
 pillow>=11
+pydantic>=2.9

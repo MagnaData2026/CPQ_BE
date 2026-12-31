@@ -8,6 +8,7 @@ os.environ.setdefault("DATABASE_URL", "sqlite:///:memory:")
 os.environ.setdefault("LOG_FORMAT", "console")
 os.environ.setdefault("TOKEN_ENCRYPTION_BACKEND", "local")
 os.environ.setdefault("LOCAL_TOKEN_KEY", "dGVzdC1vbmx5LWtleS0zMi1ieXRlcy1sb25nLTEyMzQ=")  # test-only key, not a secret
+os.environ["OPENROUTER_API_KEY"] = ""  # tests never call the real service
 os.environ.setdefault("GMAIL_CLIENT_ID", "gmail-client-id")
 os.environ.setdefault("GMAIL_CLIENT_SECRET", "gmail-client-secret")
 os.environ.setdefault("MS_CLIENT_ID", "ms-client-id")

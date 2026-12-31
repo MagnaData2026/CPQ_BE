@@ -54,6 +54,27 @@ Plan limits are rows in the `Plan` table (blank = unlimited), edited in Django A
 Add the redirect URI `OAUTH_REDIRECT_URI` (default `$FRONTEND_URL/connect-email/callback`) to the Google and Entra app registrations. Providers
 live in `apps/mailboxes/providers/` behind the `MailProvider` interface; Phase 3 listens to `apps.mailboxes.signals.new_messages_discovered`.
 
+## AI quoting
+
+| Endpoint | Who | Purpose |
+|---|---|---|
+| `products/` (+ `products/import/` with `{csv}`) | read: member; write: sales+ | item list with `price` (list) and `min_price` |
+| `inbox/{id}/draft-quote/` (POST, GET) | sales+ / member | queue an AI draft from an email, and poll its result |
+| `inbox/{id}/conversation/` | member | the whole email thread, read live from the mailbox |
+| `quotes/{id}/ai-notes/` | sales+ | what to check on an AI draft (never emailed) |
+
+Set `OPENROUTER_API_KEY` (and optionally `OPENROUTER_MODEL`) for web and worker. Automatic drafting of new mail is off until
+switched on in the quote settings. Drafts are never sent automatically.
+
+The model reads the email, matches items and writes the reply to a price objection. It is never given prices or costs.
+`apps/ai/services.py` sets prices: list price by default; a customer's figure is accepted down to `min_price`; below that
+the quote uses `min_price`. A reply asking for a cheaper price with no figure moves the price halfway to `min_price`. An item without `min_price` is never discounted. Attachments are not read.
+
+## Follow-ups
+
+`followups/` lists one reminder per sent quote, due 3 days after sending; `{id}/pause|resume|cancel|draft|send/` act on it.
+Beat drafts due reminders (`run-followups`); only a person sends them. A reply from the customer stops the reminder.
+
 ## Quality gates
 `make test` · `make lint` (ruff + bandit) · `make audit` (pip-audit) · `make check` (migrations). CI runs all of them plus an image scan.
 

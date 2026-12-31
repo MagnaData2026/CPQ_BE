@@ -202,7 +202,14 @@ class GmailProvider(MailProvider):
         return SyncResult(refs, str(profile.get("historyId", "")), full_resync=full_resync)
 
     def fetch_message(self, *, access_token: str, message_id: str) -> Message:
-        data = self._get(access_token, f"/messages/{message_id}", "message_get", format="full")
+        return self._message(self._get(access_token, f"/messages/{message_id}", "message_get", format="full"))
+
+    def fetch_thread(self, *, access_token: str, thread_id: str) -> list[Message]:
+        data = self._get(access_token, f"/threads/{thread_id}", "thread_get", format="full")
+        return [self._message(m) for m in data.get("messages", []) if "DRAFT" not in m.get("labelIds", [])]
+
+    @staticmethod
+    def _message(data: dict) -> Message:
         payload = data.get("payload", {})
         headers = payload.get("headers", [])
         text, html, atts = [], [], []
