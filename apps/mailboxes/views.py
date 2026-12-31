@@ -21,6 +21,7 @@ from .serializers import (
     ProviderCredentialInputSerializer,
     ProviderStatusSerializer,
 )
+from .text import QUOTED, new_text, plain_text
 
 
 class MailboxViewSet(TenantScopedViewSetMixin, mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet):
@@ -85,6 +86,48 @@ class InboxMessageView(APIView):
             setattr(row, name, getattr(msg, name))
         row.attachments = [a for a in msg.attachments if not a.inline]
         return Response(InboxMessageDetailSerializer(row).data)
+
+
+class ConversationView(APIView):
+    """The whole conversation an email belongs to, oldest first, fetched live from the provider."""
+
+    permission_classes = [IsTenantMember]
+    LIMIT = 30
+
+    @extend_schema(tags=["mailboxes"], responses={200: dict})
+    def get(self, request, pk):
+        rows = InboxMessage.objects.for_company(request.tenant).select_related("mailbox")
+        row = get_object_or_404(rows.exclude(mailbox__status=MailboxConnection.Status.DISCONNECTED), pk=pk)
+        if not row.thread_id:
+            return Response([])
+        if not row.mailbox.is_usable:
+            raise services.MailboxApiError("mailbox_not_active", "Reconnect this mailbox to read its mail.", 409)
+        try:
+            thread = services.with_provider(row.mailbox, lambda p, t: p.fetch_thread(access_token=t, thread_id=row.thread_id))
+        except errors.NotFound:
+            return Response([])
+        except errors.AuthExpired:
+            raise services.MailboxApiError("mailbox_not_active", "Reconnect this mailbox to read its mail.", 409) from None
+        except errors.ProviderError:
+            raise services.MailboxApiError("provider_unavailable", "Could not load the conversation. Try again shortly.", 502) from None
+        own = row.mailbox.email_address.lower()
+        thread.sort(key=lambda m: m.received_at.timestamp() if m.received_at else 0)
+        return Response(
+            [
+                {
+                    "id": m.id,
+                    "from_name": m.from_name,
+                    "from_address": m.from_address,
+                    "sent_at": m.received_at,
+                    "outgoing": m.from_address.lower() == own,
+                    "current": m.id == row.provider_message_id,
+                    "text": new_text(m),
+                    # What we sent keeps its layout (the quotation itself). A typed reply carrying quoted mail stays text.
+                    "html": m.body_html if m.from_address.lower() == own and not QUOTED.search(plain_text(m)) else "",
+                }
+                for m in thread[-self.LIMIT :]
+            ]
+        )
 
 
 class OAuthStartView(APIView):

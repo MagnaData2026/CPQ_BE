@@ -3,6 +3,7 @@ import binascii
 from decimal import Decimal
 from io import BytesIO
 
+from django.utils import timezone
 from PIL import Image
 from rest_framework import serializers
 
@@ -108,7 +109,7 @@ class QuoteSettingsSerializer(serializers.ModelSerializer):
         model = QuoteSettings
         fields = [
             "terms", "tax_name", "tax_percent", "logo", "require_approval_always", "max_discount_percent",
-            "min_margin_percent", "approval_above_total",
+            "min_margin_percent", "approval_above_total", "ai_auto_draft",
         ]  # fmt: skip
         extra_kwargs = {"terms": {"max_length": 4000}, "approval_above_total": {"min_value": Decimal("0")}}
 
@@ -134,6 +135,8 @@ class QuoteSettingsSerializer(serializers.ModelSerializer):
         return data, f"image/{kind}"
 
     def update(self, instance, validated_data):
+        if "ai_auto_draft" in validated_data and validated_data["ai_auto_draft"] != instance.ai_auto_draft:
+            instance.ai_auto_draft_since = timezone.now() if validated_data["ai_auto_draft"] else None
         if "logo" in validated_data:
             instance.logo, instance.logo_type = validated_data.pop("logo") or (None, "")
         for name, value in validated_data.items():

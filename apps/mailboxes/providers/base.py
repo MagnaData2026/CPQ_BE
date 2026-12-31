@@ -172,6 +172,10 @@ class MailProvider(ABC):
     def fetch_message(self, *, access_token: str, message_id: str) -> Message: ...
 
     @abstractmethod
+    def fetch_thread(self, *, access_token: str, thread_id: str) -> list[Message]:
+        """Every message of one conversation, received and sent, without drafts."""
+
+    @abstractmethod
     def fetch_attachment(self, *, access_token: str, message_id: str, attachment_id: str) -> Attachment: ...
 
     # ---- writing --------------------------------------------------------------------

@@ -77,6 +77,8 @@ class QuoteSettings(TenantOwnedModel):
     max_discount_percent = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True, default=10)
     min_margin_percent = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
     approval_above_total = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    ai_auto_draft = models.BooleanField(default=False)  # draft a quote when a new email asks for one
+    ai_auto_draft_since = models.DateTimeField(null=True, blank=True)  # earlier mail is left alone
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["company"], name="uniq_quote_settings_per_company")]

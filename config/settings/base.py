@@ -57,6 +57,9 @@ INSTALLED_APPS = [
     "apps.tenants",
     "apps.quotes",
     "apps.mailboxes",
+    "apps.catalog",
+    "apps.ai",
+    "apps.followups",
 ]
 
 MIDDLEWARE = [
@@ -237,6 +240,11 @@ TOKEN_ENCRYPTION_BACKEND = env("TOKEN_ENCRYPTION_BACKEND", default="kms")
 KMS_KEY_ID = env("KMS_KEY_ID", default="")
 LOCAL_TOKEN_KEY = env("LOCAL_TOKEN_KEY", default="")  # base64 of 32 random bytes
 
+# --- AI quoting (OpenRouter) ----------------------------------------------------
+OPENROUTER_API_KEY = env("OPENROUTER_API_KEY", default="")
+OPENROUTER_MODEL = env("OPENROUTER_MODEL", default="anthropic/claude-haiku-5.5")
+OPENROUTER_BASE_URL = env("OPENROUTER_BASE_URL", default="https://openrouter.ai/api/v1").rstrip("/")
+
 # --- Celery -----------------------------------------------------------------
 # Redis in local/staging; swap CELERY_BROKER_URL for sqs:// in AWS without code changes.
 CELERY_BROKER_URL = env("CELERY_BROKER_URL", default=REDIS_URL or "memory://")
@@ -252,6 +260,7 @@ CELERY_TASK_TIME_LIMIT = 360
 CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
 CELERY_TASK_ALWAYS_EAGER = env.bool("CELERY_TASK_ALWAYS_EAGER", default=False)
 CELERY_BEAT_SCHEDULE = {
+    "run-followups": {"task": "apps.followups.tasks.run_followups", "schedule": 900.0},
     "poll-mailboxes": {"task": "apps.mailboxes.tasks.poll_mailboxes", "schedule": 300.0},
     "renew-mailbox-watches": {"task": "apps.mailboxes.tasks.renew_expiring_watches", "schedule": timedelta(hours=1)},
     "purge-old-security-events": {"task": "apps.core.tasks.purge_old_security_events", "schedule": timedelta(days=1)},

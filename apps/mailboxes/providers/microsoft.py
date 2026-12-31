@@ -241,6 +241,15 @@ class GraphProvider(MailProvider):
         ).json()
         return self._message(d)
 
+    def fetch_thread(self, *, access_token: str, thread_id: str) -> list[Message]:
+        value = thread_id.replace("'", "''")
+        query = (
+            f"$filter=conversationId eq '{quote(value, safe='')}'&$top=50"
+            "&$select=id,conversationId,internetMessageId,from,toRecipients,ccRecipients,subject,receivedDateTime,body,isDraft"
+        )
+        rows = self._call("GET", access_token, f"me/messages?{query}", "thread_get").json().get("value", [])
+        return [self._message(d) for d in rows if not d.get("isDraft")]
+
     def fetch_attachment(self, *, access_token: str, message_id: str, attachment_id: str) -> Attachment:
         d = self._call(
             "GET", access_token, f"me/messages/{quote(message_id, safe='')}/attachments/{quote(attachment_id, safe='')}", "attachment_get"
