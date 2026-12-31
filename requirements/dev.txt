@@ -6,4 +6,4 @@ ruff>=0.8
 bandit>=1.8
 pip-audit>=2.7
 responses>=0.25
-moto[kms]>=5.0
+moto[kms]>=5.2.7
